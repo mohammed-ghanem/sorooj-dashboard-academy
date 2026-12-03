@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./style.css";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
@@ -184,8 +184,23 @@ export default function EditLesson({
   ]);
   const [existingPdfs, setExistingPdfs] = useState<ExistingPdfRow[]>([]);
 
+  /** Hydrate once per lesson — keep unsaved edits after errors / background refetch. */
+  const hydratedLessonIdRef = useRef<number | null>(null);
+  const hydratedParentLessonIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    hydratedLessonIdRef.current = null;
+    hydratedParentLessonIdRef.current = null;
+  }, [lessonId]);
+
   useEffect(() => {
     if (!lesson) return;
+    if (
+      !Number.isFinite(lessonId) ||
+      hydratedLessonIdRef.current === lessonId
+    ) {
+      return;
+    }
 
     setLessonNumber(lesson.lesson_number ?? "");
     setTitle(lesson.title ?? "");
@@ -204,10 +219,17 @@ export default function EditLesson({
         name: a.name,
       })),
     );
-  }, [lesson]);
+    hydratedLessonIdRef.current = lessonId;
+  }, [lesson, lessonId]);
 
   useEffect(() => {
     if (!lesson?.subject_id) return;
+    if (
+      !Number.isFinite(lessonId) ||
+      hydratedParentLessonIdRef.current === lessonId
+    ) {
+      return;
+    }
 
     if (isCategory) {
       const row = trackSubjects.find((s) => s.id === lesson.subject_id);
@@ -216,7 +238,10 @@ export default function EditLesson({
         row?.category?.id ||
         lesson.subject?.category_id ||
         "";
-      if (pid) setParentId(Number(pid));
+      if (pid) {
+        setParentId(Number(pid));
+        hydratedParentLessonIdRef.current = lessonId;
+      }
       return;
     }
 
@@ -226,8 +251,11 @@ export default function EditLesson({
       row?.study_term?.id ||
       lesson.subject?.study_term_id ||
       "";
-    if (pid) setParentId(Number(pid));
-  }, [lesson, isCategory, academicSubjects, trackSubjects]);
+    if (pid) {
+      setParentId(Number(pid));
+      hydratedParentLessonIdRef.current = lessonId;
+    }
+  }, [lesson, lessonId, isCategory, academicSubjects, trackSubjects]);
 
   useEffect(() => {
     if (isDoctorPortal() && selfDoctorId > 0) {

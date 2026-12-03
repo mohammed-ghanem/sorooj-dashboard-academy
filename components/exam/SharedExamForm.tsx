@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { ClipboardList, HelpCircle, Plus, Trash2 } from "lucide-react";
@@ -244,15 +244,25 @@ export default function SharedExamForm({
     blankQuestionRow(defaultQuestionType),
   ]);
 
+  /** Hydrate from server once per examId — never wipe in-progress edits on refetch/error. */
+  const hydratedExamIdRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (isLoading || isFetching) return;
+    hydratedExamIdRef.current = null;
+  }, [examId]);
+
+  useEffect(() => {
+    if (isLoading) return;
     if (!exam || is404) return;
+    if (hydratedExamIdRef.current === examId) return;
+
     setTitle(exam.title ?? "");
     setMaxAttempts(Math.max(1, exam.max_attempts));
     setPassingPct(exam.passing_percentage);
     setIsActive(exam.is_active);
     setQuestionRows(examQuestionsToRows(exam.questions ?? []));
-  }, [exam, is404, isLoading, isFetching]);
+    hydratedExamIdRef.current = examId;
+  }, [exam, examId, is404, isLoading]);
 
   const addQuestion = () =>
     setQuestionRows((prev) => [...prev, blankQuestionRow(defaultQuestionType)]);
@@ -382,6 +392,11 @@ export default function SharedExamForm({
           return lang === "ar"
             ? `سؤال ${i + 1}: كل الخيارات يجب أن يكون لها نص`
             : `Question ${i + 1}: all choices must have text`;
+        const tooLong = opts.findIndex((o) => o.option_text.length > 2000);
+        if (tooLong >= 0)
+          return lang === "ar"
+            ? `سؤال ${i + 1}، الخيار ${tooLong + 1}: الحد الأقصى 2000 حرف`
+            : `Question ${i + 1}, choice ${tooLong + 1}: max 2000 characters`;
         if (!opts.some((o) => o.is_correct))
           return lang === "ar"
             ? `سؤال ${i + 1}: حدّد إجابة صحيحة واحدة على الأقل`
@@ -455,7 +470,9 @@ export default function SharedExamForm({
     );
   }
 
-  if (!sessionReady || isLoading || isFetching) {
+  // Skeleton only on initial load — background refetch must not unmount the form
+  // (that previously looked like "edit from scratch" and wiped unsaved questions).
+  if (!sessionReady || (isLoading && !exam) || (isFetching && !exam && !is404)) {
     return <LessonFormSkeleton />;
   }
 
@@ -634,7 +651,7 @@ export default function SharedExamForm({
                             })
                           }
                         />
-                      </div>
+                      </div> 
                     </div>
 
                     <div className="mt-4 space-y-2">

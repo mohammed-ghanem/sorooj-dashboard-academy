@@ -1,13 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./style.css";
 import { useParams, useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { toast } from "sonner";
 import { BookOpenText } from "lucide-react";
-import { useState } from "react";
 
 import { useGetStudyTermsQuery } from "@/store/studyTerms/studyTermsApi";
 import {
@@ -78,8 +77,22 @@ export default function EditSubject() {
     },
   });
 
+  /** Hydrate once per id — keep unsaved edits after validation errors / background refetch. */
+  const hydratedIdRef = useRef<number | null>(null);
+  const subjectIdNum = Number(id);
+
+  useEffect(() => {
+    hydratedIdRef.current = null;
+  }, [subjectIdNum]);
+
   useEffect(() => {
     if (!subject) return;
+    if (
+      !Number.isFinite(subjectIdNum) ||
+      hydratedIdRef.current === subjectIdNum
+    ) {
+      return;
+    }
 
     const studyTermId = subject.study_term_id || subject.study_term?.id || 0;
     reset({
@@ -88,7 +101,8 @@ export default function EditSubject() {
       study_term_id: Number(studyTermId) || 0,
       is_active: Boolean(subject.is_active),
     });
-  }, [subject, reset]);
+    hydratedIdRef.current = subjectIdNum;
+  }, [subject, subjectIdNum, reset]);
 
   const studyTermLabel = (row: any) => {
     const loc = parseLocalizedNameFromModel(row);

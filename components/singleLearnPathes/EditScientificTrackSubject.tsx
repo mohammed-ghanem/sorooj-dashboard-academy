@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { toast } from "sonner";
@@ -75,15 +75,30 @@ export default function EditScientificTrackSubject() {
     },
   });
 
+  /** Hydrate once per id — keep unsaved edits after validation errors / background refetch. */
+  const hydratedIdRef = useRef<number | null>(null);
+  const subjectIdNum = Number(id);
+
+  useEffect(() => {
+    hydratedIdRef.current = null;
+  }, [subjectIdNum]);
+
   useEffect(() => {
     if (!subject) return;
+    if (
+      !Number.isFinite(subjectIdNum) ||
+      hydratedIdRef.current === subjectIdNum
+    ) {
+      return;
+    }
     reset({
       name: subject.name ?? "",
       about_subject: subject.about_subject ?? "",
       category_id: subject.category_id || subject.category?.id || 0,
       is_active: Boolean(subject.is_active),
     });
-  }, [subject, reset]);
+    hydratedIdRef.current = subjectIdNum;
+  }, [subject, subjectIdNum, reset]);
 
   const onSubmit = async (data: EditForm) => {
     if (!data.category_id) {
