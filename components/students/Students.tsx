@@ -44,6 +44,7 @@ const FILTER_KEYS = [
   "year",
   "term",
   "phase",
+  "verification",
   "status",
   "country",
   "sort",
@@ -128,6 +129,7 @@ export default function Students() {
   const yearId = getParam("year");
   const termId = getParam("term");
   const phase = getParam("phase");
+  const verification = getParam("verification");
   const status = getParam("status");
   const countryId = getParam("country");
   const sort = (getParam("sort") || "newest") as SortKey;
@@ -211,6 +213,10 @@ export default function Students() {
         return false;
       if (skip !== "phase" && phase && (s.progressPhase ?? "") !== phase)
         return false;
+      if (skip !== "verification" && verification) {
+        if (verification === "verified" && !s.is_verified) return false;
+        if (verification === "not_verified" && s.is_verified) return false;
+      }
       if (skip !== "status" && status) {
         if (status === "active" && !s.is_active) return false;
         if (status === "inactive" && s.is_active) return false;
@@ -219,7 +225,7 @@ export default function Students() {
         return false;
       return true;
     },
-    [cohortId, yearId, termId, phase, status, countryId],
+    [cohortId, yearId, termId, phase, verification, status, countryId],
   );
 
   const matchesEnrollment = useCallback(
@@ -331,6 +337,12 @@ export default function Students() {
     [poolFor, lang],
   );
 
+  const verificationCounts = useMemo(() => {
+    const pool = poolFor("verification");
+    const verified = pool.filter((s) => s.is_verified).length;
+    return { verified, not_verified: pool.length - verified };
+  }, [poolFor]);
+
   const statusCounts = useMemo(() => {
     const pool = poolFor("status");
     const active = pool.filter((s) => s.is_active).length;
@@ -372,6 +384,7 @@ export default function Students() {
     !!yearId ||
     !!termId ||
     !!phase ||
+    !!verification ||
     !!status ||
     !!countryId;
 
@@ -392,6 +405,10 @@ export default function Students() {
       [f?.academicYear ?? "Academic year", (s) => yearLabel(s)],
       [f?.studyTerm ?? "Study term", (s) => s.study_term?.name ?? ""],
       [headers.phase, (s) => s.progressPhaseLabel ?? ""],
+      [
+        headers.verification,
+        (s) => (s.is_verified ? pg?.verified : pg?.notVerified),
+      ],
       [
         headers.enrollment,
         (s) => (isStudentEnrolled(s) ? pg?.enrolled : pg?.notEnrolled),
@@ -473,6 +490,21 @@ export default function Students() {
           </span>
         ) : (
           <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "is_verified",
+      header: headers.verification,
+      align: "center",
+      render: (_, row) =>
+        row.is_verified ? (
+          <span className="inline-flex whitespace-nowrap rounded-full bg-blue-600 px-2.5 py-0.5 text-xs font-medium text-white">
+            {pg?.verified}
+          </span>
+        ) : (
+          <span className="inline-flex whitespace-nowrap rounded-full bg-red-600 px-2.5 py-0.5 text-xs font-medium text-white">
+            {pg?.notVerified}
+          </span>
         ),
     },
     {
@@ -689,6 +721,24 @@ export default function Students() {
             f?.allPhases ?? "جميع مراحل التقدم",
             f?.phase ?? "مرحلة التقدم",
             phaseOptions,
+          )}
+          {renderSelect(
+            "verification",
+            verification,
+            f?.allVerifications ?? "جميع حالات التوثيق",
+            headers.verification,
+            [
+              {
+                id: "verified",
+                label: pg?.verified ?? "موثّق",
+                count: verificationCounts.verified,
+              },
+              {
+                id: "not_verified",
+                label: pg?.notVerified ?? "غير موثّق",
+                count: verificationCounts.not_verified,
+              },
+            ],
           )}
           {renderSelect(
             "status",
