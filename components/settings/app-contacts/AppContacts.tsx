@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CircleCheckBig, Smartphone, Share2 } from "lucide-react";
+import { CircleCheckBig, Share2 } from "lucide-react";
+import WhatsAppIcon from "@/components/icons/WhatsAppIcon";
 
 import { useSessionReady } from "@/hooks/useSessionReady";
 import TranslateHook from "@/translate/TranslateHook";
@@ -18,7 +19,6 @@ import { Separator } from "@/components/ui/separator";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -121,13 +121,10 @@ export default function AppContacts() {
         <CardHeader className={dash.formCardHeader}>
           <CardTitle className="flex flex-wrap items-start gap-4 text-xl md:text-2xl font-bold text-slate-900">
             <span className={dash.pageIconBox}>
-              <Smartphone className="w-6 h-6" />
+              <WhatsAppIcon className="h-6 w-6" />
             </span>
-            <div className="space-y-2 min-w-0">
+            <div className="min-w-0">
               <span className="leading-tight block">{t?.title}</span>
-              <CardDescription className={cn(dash.listDescription, "mt-0")}>
-                {t?.description}
-              </CardDescription>
             </div>
           </CardTitle>
         </CardHeader>
@@ -137,7 +134,7 @@ export default function AppContacts() {
             <section className={dash.sectionNeutral}>
               <div className="mb-6 flex flex-wrap items-start gap-4">
                 <span className={dash.sectionIconWrap}>
-                  <Smartphone className="h-5 w-5" strokeWidth={2} />
+                  <WhatsAppIcon className="h-5 w-5" />
                 </span>
                 <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">
                   {t?.description}
@@ -161,7 +158,6 @@ export default function AppContacts() {
                     onChange={(e) => setField("mobile", e.target.value)}
                     placeholder={t?.mobilePlaceholder}
                     type="text"
-                    inputMode="tel"
                     className={cn("h-11", dash.input)}
                   />
                 </div>
@@ -180,25 +176,6 @@ export default function AppContacts() {
                     value={form.whatsapp}
                     onChange={(e) => setField("whatsapp", e.target.value)}
                     placeholder={t?.whatsappPlaceholder}
-                    className={cn("h-11", dash.input)}
-                  />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label
-                    htmlFor="app-contacts-email"
-                    className={cn(
-                      "text-sm font-semibold text-slate-800",
-                      labelAlign,
-                    )}
-                  >
-                    {t?.email}
-                  </Label>
-                  <Input
-                    id="app-contacts-email"
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => setField("email", e.target.value)}
-                    placeholder={t?.emailPlaceholder}
                     className={cn("h-11", dash.input)}
                   />
                 </div>

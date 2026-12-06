@@ -21,6 +21,7 @@ import {
   UserRoundX,
   type LucideIcon,
 } from "lucide-react";
+import WhatsAppIcon from "@/components/icons/WhatsAppIcon";
 
 export type SidebarLinkItem = {
   href: string;
@@ -36,6 +37,8 @@ export type SidebarLinkItem = {
 
 export type SettingsLinkItem = {
   href: string;
+
+  icon?: LucideIcon | typeof WhatsAppIcon;
 
   key: string;
 
@@ -306,6 +309,8 @@ export const settingsLinks = (lang: string): SettingsLinkItem[] => [
 
   {
     href: `/${lang}/app-contacts`,
+
+    icon: WhatsAppIcon,
 
     key: "appContacts",
 

@@ -30,10 +30,6 @@ export default function AppContactsSkeleton() {
                 <Skeleton className="h-4 w-28" />
                 <Skeleton className="h-11 w-full rounded-xl" />
               </div>
-              <div className="space-y-2 md:col-span-2">
-                <Skeleton className="h-4 w-28" />
-                <Skeleton className="h-11 w-full rounded-xl" />
-              </div>
             </div>
           </div>
           <Separator />

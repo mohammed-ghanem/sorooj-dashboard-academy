@@ -46,6 +46,7 @@ const FILTER_KEYS = [
   "phase",
   "verification",
   "status",
+  "gender",
   "country",
   "sort",
 ] as const;
@@ -90,6 +91,26 @@ function buildOptions(
   );
 }
 
+function foldGender(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه");
+}
+
+function studentGender(student: IStudent): "male" | "female" | null {
+  const values = [student.gender, student.genderLabel].filter(Boolean).map((value) =>
+    foldGender(String(value)),
+  );
+  for (const value of values) {
+    if (value === "male" || value === "m" || value === "ذكر") return "male";
+    if (value === "female" || value === "f" || value === "انثي") return "female";
+  }
+  return null;
+}
+
 function toTimestamp(value: string | null) {
   if (!value) return 0;
   const t = Date.parse(value);
@@ -131,6 +152,7 @@ export default function Students() {
   const phase = getParam("phase");
   const verification = getParam("verification");
   const status = getParam("status");
+  const gender = getParam("gender");
   const countryId = getParam("country");
   const sort = (getParam("sort") || "newest") as SortKey;
 
@@ -221,11 +243,12 @@ export default function Students() {
         if (status === "active" && !s.is_active) return false;
         if (status === "inactive" && s.is_active) return false;
       }
+      if (skip !== "gender" && gender && studentGender(s) !== gender) return false;
       if (skip !== "country" && countryId && String(s.country?.id ?? "") !== countryId)
         return false;
       return true;
     },
-    [cohortId, yearId, termId, phase, verification, status, countryId],
+    [cohortId, yearId, termId, phase, verification, status, gender, countryId],
   );
 
   const matchesEnrollment = useCallback(
@@ -343,6 +366,18 @@ export default function Students() {
     return { verified, not_verified: pool.length - verified };
   }, [poolFor]);
 
+  const genderCounts = useMemo(() => {
+    const pool = poolFor("gender");
+    let male = 0;
+    let female = 0;
+    for (const student of pool) {
+      const value = studentGender(student);
+      if (value === "male") male += 1;
+      else if (value === "female") female += 1;
+    }
+    return { male, female };
+  }, [poolFor]);
+
   const statusCounts = useMemo(() => {
     const pool = poolFor("status");
     const active = pool.filter((s) => s.is_active).length;
@@ -386,6 +421,7 @@ export default function Students() {
     !!phase ||
     !!verification ||
     !!status ||
+    !!gender ||
     !!countryId;
 
   const handleReset = () => {
@@ -755,6 +791,24 @@ export default function Students() {
                 id: "inactive",
                 label: f?.inactive ?? "موقوف",
                 count: statusCounts.inactive,
+              },
+            ],
+          )}
+          {renderSelect(
+            "gender",
+            gender,
+            f?.allGenders ?? "كل الأنواع",
+            f?.gender ?? "النوع",
+            [
+              {
+                id: "male",
+                label: f?.male ?? "ذكر",
+                count: genderCounts.male,
+              },
+              {
+                id: "female",
+                label: f?.female ?? "أنثى",
+                count: genderCounts.female,
               },
             ],
           )}

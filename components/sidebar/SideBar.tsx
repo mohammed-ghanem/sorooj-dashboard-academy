@@ -411,6 +411,7 @@ const SideBar = () => {
                 {visibleSettingsLinks.map((link) => {
                   const tone = SETTINGS_TONES[link.key] ?? "slate";
                   const active = isActive(link.href);
+                  const ItemIcon = link.icon ?? ShieldCheck;
                   return (
                     <Link
                       key={link.href}
@@ -418,7 +419,7 @@ const SideBar = () => {
                       className={itemClass(active, tone)}
                     >
                       <span className={iconChip(active, tone)}>
-                        <ShieldCheck size={14} />
+                        <ItemIcon size={14} />
                       </span>
                       <span className="hidden min-w-0 flex-1 text-start leading-snug md:block">
                         {translate.sidebar[link.key]}
