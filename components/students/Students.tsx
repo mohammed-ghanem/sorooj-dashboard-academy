@@ -1,16 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import LangUseParams from "@/translate/LangUseParams";
 
 import {
+  studentsApi,
   useGetStudentsQuery,
   useToggleStudentStatusMutation,
   useDeleteStudentMutation,
 } from "@/store/students/studentsApi";
+import { useAppDispatch } from "@/store/hooks";
 import { useGetStudyTermsQuery } from "@/store/studyTerms/studyTermsApi";
 import { parseLocalizedNameFromModel } from "@/utils/localizedName";
 
@@ -31,6 +33,7 @@ import DeleteConfirmDialog from "../shared/DeleteConfirmDialog";
 import StudentEnrollmentCell from "./StudentEnrollmentCell";
 import type { IStudent } from "@/types/student";
 import { isStudentEnrolled } from "@/utils/studentEnrollment";
+import { downloadStudentsExcel } from "@/utils/exportStudentsExcel";
 import { cn } from "@/lib/utils";
 
 type EnrollmentTab = "all" | "enrolled" | "not_enrolled";
@@ -117,9 +120,27 @@ function toTimestamp(value: string | null) {
   return Number.isNaN(t) ? 0 : t;
 }
 
-function csvEscape(value: unknown) {
-  const s = String(value ?? "");
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+async function loadStudentsForExport(
+  rows: IStudent[],
+  loadById: (id: number) => Promise<IStudent>,
+) {
+  const loaded: IStudent[] = [];
+  const size = 6;
+  for (let i = 0; i < rows.length; i += size) {
+    const chunk = rows.slice(i, i + size);
+    const details = await Promise.all(
+      chunk.map(async (row) => {
+        try {
+          const detail = await loadById(row.id);
+          return detail?.id ? detail : row;
+        } catch {
+          return row;
+        }
+      }),
+    );
+    loaded.push(...details);
+  }
+  return loaded;
 }
 
 export default function Students() {
@@ -134,6 +155,8 @@ export default function Students() {
   const headers = TABLE_HEADERS[lang as "ar" | "en"].students;
   const pg = translate?.pages.students;
   const f = pg?.filters;
+  const view = pg?.viewStudent;
+  const [exporting, setExporting] = useState(false);
 
   const { data: students = [], isLoading } = useGetStudentsQuery(undefined, {
     skip: !sessionReady,
@@ -143,6 +166,7 @@ export default function Students() {
   });
   const [toggleStatus] = useToggleStudentStatusMutation();
   const [deleteStudent] = useDeleteStudentMutation();
+  const dispatch = useAppDispatch();
 
   const getParam = (key: FilterKey) => searchParams.get(key) ?? "";
   const enrollment = (getParam("enrollment") || "all") as EnrollmentTab;
@@ -431,40 +455,65 @@ export default function Students() {
     );
   };
 
-  const handleExport = () => {
-    const cols: [string, (s: IStudent) => unknown][] = [
-      [headers.name, (s) => s.name],
-      [headers.email, (s) => s.email],
-      [headers.mobile, (s) => s.mobile],
-      [headers.country, (s) => s.country?.name ?? ""],
-      [headers.cohort, (s) => s.cohort?.name ?? ""],
-      [f?.academicYear ?? "Academic year", (s) => yearLabel(s)],
-      [f?.studyTerm ?? "Study term", (s) => s.study_term?.name ?? ""],
-      [headers.phase, (s) => s.progressPhaseLabel ?? ""],
-      [
-        headers.verification,
-        (s) => (s.is_verified ? pg?.verified : pg?.notVerified),
-      ],
-      [
-        headers.enrollment,
-        (s) => (isStudentEnrolled(s) ? pg?.enrolled : pg?.notEnrolled),
-      ],
-      [headers.status, (s) => (s.is_active ? pg?.active : pg?.inactive)],
-    ];
-    const lines = [
-      cols.map(([h]) => csvEscape(h)).join(","),
-      ...filtered.map((s) => cols.map(([, get]) => csvEscape(get(s))).join(",")),
-    ];
-    // BOM so Excel renders Arabic correctly.
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `students-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleExport = async () => {
+    if (filtered.length === 0 || exporting) return;
+    setExporting(true);
+    try {
+      const rows = await loadStudentsForExport(filtered, (id) => {
+        const request = dispatch(
+          studentsApi.endpoints.getStudentById.initiate(id),
+        );
+        return request.unwrap().finally(() => request.unsubscribe());
+      });
+      await downloadStudentsExcel(rows, lang, {
+        sheetStudents: pg?.listTitle,
+        sheetCertificates: view?.certificatesTitle,
+        id: lang === "ar" ? "المعرّف" : "ID",
+        name: view?.name,
+        email: view?.email,
+        mobile: view?.mobile,
+        country: view?.country,
+        dateOfBirth: view?.dateOfBirth,
+        gender: view?.gender,
+        educationLevel: view?.educationLevel,
+        joinPurpose: view?.joinPurpose,
+        enrollment: view?.enrollment,
+        enrolledAt: view?.enrolledAt,
+        cohort: view?.cohort,
+        academicYear: view?.academicYear,
+        studyTerm: view?.studyTerm,
+        progressPhase: view?.progressPhase,
+        carriedOverStudyTerms: view?.carriedOverStudyTerms,
+        canReEnroll: view?.canReEnroll,
+        hasPassed: view?.hasPassed,
+        hasCompletedProgram: view?.hasCompletedProgram,
+        hasCompletionCertificate: view?.hasCompletionCertificate,
+        accountStatus: view?.accountStatus,
+        verification: view?.verification,
+        certificatesCount: view?.certificatesCount,
+        academyCount: view?.academyCount,
+        independentCount: view?.independentCount,
+        avatar: lang === "ar" ? "رابط الصورة الشخصية" : "Avatar URL",
+        createdAt: view?.createdAt,
+        active: pg?.active,
+        inactive: pg?.inactive,
+        verified: pg?.verified,
+        notVerified: pg?.notVerified,
+        yes: view?.yes,
+        no: view?.no,
+        certificateType: view?.certificateType,
+        serialNumber: view?.serialNumber,
+        issuedAt: view?.issuedAt,
+      });
+      toast.success(f?.exportDone ?? (lang === "ar" ? "تم تنزيل ملف الطلاب" : "Student file downloaded"));
+    } catch {
+      toast.error(
+        f?.exportFailed ??
+          (lang === "ar" ? "تعذر إنشاء ملف الإكسيل" : "Could not create the Excel file"),
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const columns: Column<IStudent>[] = [
@@ -721,10 +770,12 @@ export default function Students() {
               size="sm"
               className="h-10 gap-1.5 rounded-xl"
               onClick={handleExport}
-              disabled={filtered.length === 0}
+              disabled={filtered.length === 0 || exporting}
             >
               <Download className="size-4" />
-              {f?.export ?? "تصدير CSV"}
+              {exporting
+                ? (f?.exporting ?? "جاري التصدير...")
+                : (f?.export ?? "تصدير Excel")}
             </Button>
           </div>
         </div>
