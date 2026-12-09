@@ -49,6 +49,7 @@ function normalizeSubject(item: any): IScientificTrackSubject {
     category,
     cover: item?.cover ?? item?.cover_url ?? undefined,
     sort_order: readOrderField(item),
+    passed_students_count: Number(item?.passed_students_count ?? 0) || 0,
     is_active: Boolean(
       item?.is_active === true || Number(item?.is_active ?? 0) === 1,
     ),

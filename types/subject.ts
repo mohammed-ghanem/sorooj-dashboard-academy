@@ -13,6 +13,7 @@ export interface ISubject {
   };
   cover?: string;
   sort_order?: number;
+  passed_students_count: number;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;

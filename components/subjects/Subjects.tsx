@@ -202,6 +202,16 @@ export default function Subjects() {
       ),
     },
     {
+      key: "passed_students_count",
+      header: headers.passedStudents,
+      align: "center",
+      render: (value) => (
+        <span className="inline-flex min-w-8 items-center justify-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-sm font-bold tabular-nums text-emerald-800">
+          {Number(value ?? 0) || 0}
+        </span>
+      ),
+    },
+    {
       key: "is_active",
       header: headers.status,
       align: "center",

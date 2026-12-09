@@ -104,6 +104,7 @@ const TONES: Record<
 const MAIN_TONES: Record<string, ToneKey> = {
   dashboard: "emerald",
   doctors: "violet",
+  liveBroadcast: "sky",
   cohorts: "sky",
   academicYears: "teal",
   students: "emerald",

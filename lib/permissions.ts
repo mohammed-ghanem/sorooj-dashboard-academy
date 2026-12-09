@@ -4,6 +4,7 @@ import { extractProfileUser, type ProfileUser } from "@/lib/profileUser";
 
 export const CONTENT_MODULES = [
   "doctors",
+  "live_broadcasts",
   "cohorts",
   "academic_years",
   "students",
@@ -31,6 +32,7 @@ export const ALWAYS_ALLOWED_PATHS = new Set([
 
 const MODULE_ROUTE_ALIASES: Record<string, string[]> = {
   doctors: ["doctors"],
+  "live-broadcast": ["live_broadcasts"],
   cohorts: ["cohorts"],
   students: ["students"],
   "re-enrollment-requests": ["students"],
@@ -62,6 +64,13 @@ function addPermissionKey(out: Set<string>, value: string) {
 
 const MODULE_LABEL_HINTS: Record<string, string[]> = {
   doctors: ["doctors", "doctor", "هيئة", "تدريس", "عضو"],
+  live_broadcasts: [
+    "live_broadcasts",
+    "live-broadcast",
+    "live broadcast",
+    "البث المباشر",
+    "بث مباشر",
+  ],
   cohorts: ["cohorts", "cohort", "دفعات", "دفعة"],
   academic_years: ["academic_years", "academic-years", "أعوام", "عام"],
   students: ["students", "student", "طلاب", "طالب"],
@@ -734,6 +743,7 @@ export function normalizeModulePrefix(module: string): string[] {
 
 const MODULE_KEY_ALIASES: Record<string, string[]> = {
   doctors: ["doctors", "doctor"],
+  live_broadcasts: ["live_broadcasts", "live_broadcast", "live-broadcast"],
   cohorts: ["cohorts", "cohort"],
   academic_years: ["academic_years", "academic-years"],
   students: ["students", "student"],

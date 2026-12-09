@@ -16,6 +16,7 @@ import { subjectsApi } from "./subjects/subjectsApi";
 import { studentsApi } from "./students/studentsApi";
 import { appContactsApi } from "./settings/appContactsApi";
 import { doctorsApi } from "./doctors/doctorsApi";
+import { liveBroadcastApi } from "./liveBroadcast/liveBroadcastApi";
 import { lessonsApi } from "./lessons/lessonsApi";
 import { lessonExamsApi } from "./lessonExams/lessonExamsApi";
 import { subjectExamsApi } from "./subjectExams/subjectExamsApi";
@@ -58,6 +59,7 @@ export const store = configureStore({
     [subjectsApi.reducerPath]: subjectsApi.reducer,
     [studentsApi.reducerPath]: studentsApi.reducer,
     [doctorsApi.reducerPath]: doctorsApi.reducer,
+    [liveBroadcastApi.reducerPath]: liveBroadcastApi.reducer,
     [lessonsApi.reducerPath]: lessonsApi.reducer,
     [lessonExamsApi.reducerPath]: lessonExamsApi.reducer,
     [subjectExamsApi.reducerPath]: subjectExamsApi.reducer,
@@ -99,6 +101,7 @@ export const store = configureStore({
       subjectsApi.middleware,
       studentsApi.middleware,
       doctorsApi.middleware,
+      liveBroadcastApi.middleware,
       lessonsApi.middleware,
       lessonExamsApi.middleware,
       subjectExamsApi.middleware,

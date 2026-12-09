@@ -3,6 +3,7 @@ import {
   BookOpenText,
   CalendarRange,
   Film,
+  Radio,
   ShieldUser,
   GraduationCap,
   Home,
@@ -66,6 +67,16 @@ export const mainLinks = (lang: string): SidebarLinkItem[] => [
     key: "doctors",
 
     module: "doctors",
+  },
+
+  {
+    href: `/${lang}/live-broadcast`,
+
+    icon: Radio,
+
+    key: "liveBroadcast",
+
+    module: "live_broadcasts",
   },
 
   {

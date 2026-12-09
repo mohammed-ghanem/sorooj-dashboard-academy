@@ -51,6 +51,7 @@ export const TABLE_HEADERS = {
     scientificTrackSubjects: {
       name: "الاسم",
       category: "القسم",
+      passedStudents: "الطلاب الذين اجتازوا",
       status: "الحالة",
       actions: "الإجراءات -- الاختبارات",
     },
@@ -65,6 +66,7 @@ export const TABLE_HEADERS = {
     subjects: {
       name: "الاسم",
       studyTerm: "المحور الدراسي",
+      passedStudents: "الطلاب الذين اجتازوا",
       status: "الحالة",
       actions: "الإجراءات -- الاختبارات",
     },
@@ -216,6 +218,7 @@ export const TABLE_HEADERS = {
     scientificTrackSubjects: {
       name: "Name",
       category: "Category",
+      passedStudents: "Passed students",
       status: "Status",
       actions: "Actions -- Exams",
     },
@@ -230,6 +233,7 @@ export const TABLE_HEADERS = {
     subjects: {
       name: "Name",
       studyTerm: "Study term",
+      passedStudents: "Passed students",
       status: "Status",
       actions: "Actions -- Exams",
     },

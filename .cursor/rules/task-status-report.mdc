@@ -1,0 +1,22 @@
+---
+description: Append every completed dashboard task to the desktop request-status Excel report
+alwaysApply: true
+---
+
+# تقرير حالة الطلب
+
+After any change in this dashboard is implemented, postponed, or refused, add one row to the report. This includes features, bug fixes, styling, copy, and small follow-up edits.
+
+`C:\Users\Habiba&Mariam\Desktop\تقرير بحالة الطلب.xlsx`
+
+Sheet: `حالة الطلبات`
+
+Columns, in order:
+
+1. تاريخ الطلب — `YYYY-MM-DD`
+2. المشروع — `لوحة التحكم` for this repo
+3. الوصف — the request in Arabic, including what was asked
+4. الحالة — one of `تم التنفيذ`, `تم التأجيل`, `تم الرفض`
+5. ملاحظات التأجيل — fill only when the status is `تم التأجيل`. Example: `لأنها تاسك وسايكل كبير يتم إضافتها لاحقًا في مقترح الإضافات والتوسعات والتعديلات في المنصة`
+
+Do not log questions, explanations, or deploys that did not change the product. Do not add a second row for the same request in the same conversation. Read the workbook, append the row, and write it back without dropping existing rows. If the file is open and cannot be saved, say so.

@@ -1,9 +1,14 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Award, Eye, Users } from "lucide-react";
+import { toast } from "sonner";
 
-import { useGetStudentByIdQuery } from "@/store/students/studentsApi";
+import {
+  useGetStudentByIdQuery,
+  useUpdateStudentNameMutation,
+} from "@/store/students/studentsApi";
 import { useSessionReady } from "@/hooks/useSessionReady";
 import TranslateHook from "@/translate/TranslateHook";
 import LangUseParams from "@/translate/LangUseParams";
@@ -21,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import ViewStudentSkeleton from "@/components/skeleton/ViewStudentSkeleton";
 import StudentCertificateCard from "@/components/students/StudentCertificateCard";
 import CarriedOverTerms from "@/components/students/CarriedOverTerms";
@@ -85,6 +91,22 @@ function yesNo(
   return null;
 }
 
+function apiErrorMessage(err: unknown, fallback: string) {
+  if (!err || typeof err !== "object" || !("data" in err)) return fallback;
+  const data = (err as { data?: unknown }).data;
+  if (!data || typeof data !== "object") return fallback;
+  const body = data as {
+    message?: string;
+    errors?: Record<string, string[] | string>;
+  };
+  const firstError = body.errors
+    ? Object.values(body.errors).flat()[0]
+    : undefined;
+  if (firstError) return String(firstError);
+  if (body.message) return body.message;
+  return fallback;
+}
+
 export default function ViewStudent() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -94,11 +116,20 @@ export default function ViewStudent() {
   const pageDir = lang === "ar" ? "rtl" : "ltr";
 
   const t = translate?.pages.students?.viewStudent;
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [updateStudentName, { isLoading: savingName }] =
+    useUpdateStudentNameMutation();
 
   const { data: student, isLoading, isError } = useGetStudentByIdQuery(
     Number(id),
     { skip: !sessionReady || !id || Number.isNaN(Number(id)) },
   );
+
+  useEffect(() => {
+    setEditingName(false);
+    setNameDraft("");
+  }, [id]);
 
   if (!sessionReady || isLoading) {
     return <ViewStudentSkeleton />;
@@ -116,6 +147,40 @@ export default function ViewStudent() {
   }
 
   const s: IStudent = student;
+
+  const handleSaveName = async () => {
+    const nextName = nameDraft.trim();
+    if (!nextName) {
+      toast.error(
+        t?.nameRequired ??
+          (lang === "ar" ? "يرجى إدخال الاسم" : "Please enter the name"),
+      );
+      return;
+    }
+    try {
+      const res = await updateStudentName({
+        id: s.id,
+        name: nextName,
+      }).unwrap();
+      setEditingName(false);
+      toast.success(
+        res?.message ||
+          t?.nameUpdated ||
+          (lang === "ar" ? "تم تحديث اسم الطالب" : "Student name updated"),
+      );
+    } catch (err) {
+      toast.error(
+        apiErrorMessage(
+          err,
+          t?.nameUpdateFailed ??
+            (lang === "ar"
+              ? "تعذر تحديث اسم الطالب"
+              : "Could not update the student name"),
+        ),
+      );
+    }
+  };
+
   const certificateTabs =
     s.tabs.length > 0
       ? s.tabs
@@ -182,7 +247,57 @@ export default function ViewStudent() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Field label={t?.name ?? ""} value={s.name} />
+              <div className="md:col-span-2">
+                <Label className="font-semibold text-slate-800">
+                  {t?.name ?? ""}
+                </Label>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  {editingName ? (
+                    <Input
+                      value={nameDraft}
+                      onChange={(event) => setNameDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void handleSaveName();
+                        }
+                      }}
+                      disabled={savingName}
+                      className="h-10 min-w-48 flex-1 rounded-xl"
+                      autoFocus
+                    />
+                  ) : (
+                    <div
+                      className={cn(dash.viewFieldBox, "mt-0 min-w-48 flex-1")}
+                    >
+                      {s.name?.trim() ? s.name : "—"}
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-10 rounded-xl bg-blue-600 px-4 text-white hover:bg-blue-700"
+                    disabled={editingName || savingName}
+                    onClick={() => {
+                      setNameDraft(s.name ?? "");
+                      setEditingName(true);
+                    }}
+                  >
+                    {t?.editName ?? "تعديل"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-10 rounded-xl bg-emerald-600 px-4 text-white hover:bg-emerald-700"
+                    disabled={!editingName || savingName}
+                    onClick={() => void handleSaveName()}
+                  >
+                    {savingName
+                      ? (t?.savingName ?? "جارٍ الحفظ...")
+                      : (t?.saveName ?? "حفظ")}
+                  </Button>
+                </div>
+              </div>
               <Field label={t?.email ?? ""} value={s.email} />
               <Field
                 label={t?.mobile ?? ""}

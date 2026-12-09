@@ -54,6 +54,7 @@ function normalizeSubject(item: any): ISubject {
         : item?.order != null
           ? Number(item.order)
           : undefined,
+    passed_students_count: Number(item?.passed_students_count ?? 0) || 0,
     is_active: Boolean(item?.is_active === true || Number(item?.is_active ?? 0) === 1),
     created_at: item?.created_at,
     updated_at: item?.updated_at,

@@ -358,6 +358,55 @@ export const studentsApi = createApi({
       invalidatesTags: ["Students"],
     }),
 
+    updateStudentName: builder.mutation<
+      { message: string; student: IStudent },
+      { id: number; name: string }
+    >({
+      query: ({ id, name }) => ({
+        url: `/students/${id}`,
+        method: "put",
+        data: { name },
+      }),
+      transformResponse: (response: any) => {
+        const raw = pickStudentFromResponse(response);
+        const message =
+          response?.message ?? response?.data?.message ?? "";
+        return {
+          message: String(message),
+          student: raw?.id != null ? normalizeStudent(raw) : ({} as IStudent),
+        };
+      },
+      async onQueryStarted({ id, name }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          const nextName = data.student?.name?.trim() || name;
+          const hasStudent = Boolean(data.student?.id);
+
+          dispatch(
+            studentsApi.util.updateQueryData("getStudentById", id, (draft) => {
+              if (hasStudent) Object.assign(draft, data.student);
+              draft.name = nextName;
+            }),
+          );
+          dispatch(
+            studentsApi.util.updateQueryData(
+              "getStudents",
+              undefined,
+              (draft: IStudent[]) => {
+                const row = draft.find((student) => student.id === id);
+                if (!row) return;
+                if (hasStudent) Object.assign(row, data.student);
+                row.name = nextName;
+              },
+            ),
+          );
+        } catch {
+          // Error toast is shown on the student page.
+        }
+      },
+      invalidatesTags: (_r, _e, { id }) => ["Students", { type: "Student", id }],
+    }),
+
     changeStudentEnrollment: builder.mutation<
       { message: string; student: IStudent },
       number
@@ -448,6 +497,7 @@ export const {
   useGetStudentByIdQuery,
   useToggleStudentStatusMutation,
   useDeleteStudentMutation,
+  useUpdateStudentNameMutation,
   useChangeStudentEnrollmentMutation,
   useLazyGetReEnrollmentOptionsQuery,
   useReEnrollStudentMutation,
