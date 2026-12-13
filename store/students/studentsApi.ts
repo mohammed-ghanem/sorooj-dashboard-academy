@@ -195,8 +195,68 @@ export type IStudentsListParams = {
   email?: string;
   mobile?: string;
   is_active?: 0 | 1;
+  country_id?: number;
+  gender?: "male" | "female";
+  study_term_id?: number;
+  cohort_id?: number;
+  cohort_academic_year_id?: number;
+  is_verified?: 0 | 1;
   progress_phase?: string;
+  enrollment_status?: "enrolled" | "not_enrolled";
+  passed_subject_id?: number;
+  passed_study_term_id?: number;
 };
+
+export type ICountryOption = {
+  id: number;
+  name: string;
+};
+
+function unwrapCountryRow(item: any) {
+  if (!item || typeof item !== "object") return item;
+  const attrs =
+    item.attributes && typeof item.attributes === "object" ? item.attributes : null;
+  const nested = item.country ?? item.Country ?? null;
+  const source =
+    nested && typeof nested === "object" && !Array.isArray(nested) ? nested : item;
+  return {
+    ...(attrs ?? {}),
+    ...source,
+    id: source.id ?? item.id ?? attrs?.id,
+  };
+}
+
+function extractCountryList(response: any): any[] {
+  const d = response?.data ?? response;
+  const candidates = [
+    d,
+    d?.data,
+    d?.data?.data,
+    d?.countries,
+    d?.Countries,
+    d?.data?.countries,
+    d?.data?.Countries,
+    d?.countries?.data,
+    d?.data?.countries?.data,
+    d?.items,
+    d?.results,
+    d?.records,
+  ];
+  const raw = candidates.find((value) => Array.isArray(value));
+  return Array.isArray(raw) ? raw : [];
+}
+
+function normalizeCountry(item: any): ICountryOption {
+  const row = unwrapCountryRow(item);
+  const name =
+    pickName(row) ||
+    pickName(row?.name) ||
+    String(row?.country_name ?? row?.countryName ?? "").trim();
+  return {
+    id: Number(row?.id ?? row?.country_id ?? row?.value) || 0,
+    name,
+  };
+}
 
 function pickName(obj: any): string {
   if (!obj || typeof obj !== "object") return "";
@@ -307,6 +367,51 @@ export const studentsApi = createApi({
       providesTags: ["Students"],
     }),
 
+    getCountries: builder.query<ICountryOption[], void>({
+      async queryFn(_arg, _queryApi, _extraOptions, baseQuery) {
+        const queryParams = { page: 0, limit: 0, per_page: 0 };
+        const firstResult = await baseQuery({
+          url: "/countries",
+          method: "get",
+          params: queryParams,
+        });
+        if (firstResult.error) return { error: firstResult.error as any };
+
+        const body = firstResult.data as any;
+        let rows = extractCountryList(body);
+        const meta = body?.meta ?? body?.data?.meta ?? body?.data?.countries?.meta ?? body;
+        const lastPage = Number(meta?.last_page ?? 1);
+        const total = Number(meta?.total ?? rows.length);
+
+        if (lastPage > 1 && rows.length < total) {
+          const pages = [];
+          for (let page = 2; page <= lastPage; page++) {
+            pages.push(
+              baseQuery({
+                url: "/countries",
+                method: "get",
+                params: { ...queryParams, page },
+              }),
+            );
+          }
+          const results = await Promise.all(pages);
+          for (const result of results) {
+            if (result.data) rows = rows.concat(extractCountryList(result.data));
+          }
+        }
+
+        const seen = new Set<number>();
+        const countries: ICountryOption[] = [];
+        for (const row of rows) {
+          const country = normalizeCountry(row);
+          if (!country.id || !country.name || seen.has(country.id)) continue;
+          seen.add(country.id);
+          countries.push(country);
+        }
+        return { data: countries };
+      },
+    }),
+
     getStudentById: builder.query<IStudent, number>({
       query: (id) => ({
         url: `/students/${id}`,
@@ -327,24 +432,16 @@ export const studentsApi = createApi({
         url: `/students/status/${id}`,
         method: "post",
       }),
-      async onQueryStarted(id, { dispatch, queryFulfilled }) {
-        const patchResult = dispatch(
-          studentsApi.util.updateQueryData(
-            "getStudents",
-            undefined,
-            (draft: IStudent[]) => {
-              const row = draft.find((s) => s.id === id);
-              if (row) {
-                row.is_active = !row.is_active;
-              }
-            },
-          ),
-        );
+      async onQueryStarted(id, { dispatch, queryFulfilled, getState }) {
+        const patches = patchCachedStudentLists(dispatch, getState, (draft) => {
+          const row = draft.find((s) => s.id === id);
+          if (row) row.is_active = !row.is_active;
+        });
 
         try {
           await queryFulfilled;
         } catch {
-          patchResult.undo();
+          patches.forEach((patch) => patch.undo());
         }
       },
       invalidatesTags: (_r, _e, id) => ["Students", { type: "Student", id }],
@@ -376,7 +473,7 @@ export const studentsApi = createApi({
           student: raw?.id != null ? normalizeStudent(raw) : ({} as IStudent),
         };
       },
-      async onQueryStarted({ id, name }, { dispatch, queryFulfilled }) {
+      async onQueryStarted({ id, name }, { dispatch, queryFulfilled, getState }) {
         try {
           const { data } = await queryFulfilled;
           const nextName = data.student?.name?.trim() || name;
@@ -388,18 +485,12 @@ export const studentsApi = createApi({
               draft.name = nextName;
             }),
           );
-          dispatch(
-            studentsApi.util.updateQueryData(
-              "getStudents",
-              undefined,
-              (draft: IStudent[]) => {
-                const row = draft.find((student) => student.id === id);
-                if (!row) return;
-                if (hasStudent) Object.assign(row, data.student);
-                row.name = nextName;
-              },
-            ),
-          );
+          patchCachedStudentLists(dispatch, getState, (draft) => {
+            const row = draft.find((student) => student.id === id);
+            if (!row) return;
+            if (hasStudent) Object.assign(row, data.student);
+            row.name = nextName;
+          });
         } catch {
           // Error toast is shown on the student page.
         }
@@ -426,7 +517,7 @@ export const studentsApi = createApi({
           student: raw ? normalizeStudent(raw) : ({} as IStudent),
         };
       },
-      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+      async onQueryStarted(id, { dispatch, queryFulfilled, getState }) {
         try {
           const { data } = await queryFulfilled;
           if (!data.student?.id) {
@@ -434,18 +525,10 @@ export const studentsApi = createApi({
             return;
           }
 
-          dispatch(
-            studentsApi.util.updateQueryData(
-              "getStudents",
-              undefined,
-              (draft: IStudent[]) => {
-                const index = draft.findIndex((s) => s.id === id);
-                if (index !== -1) {
-                  draft[index] = data.student;
-                }
-              },
-            ),
-          );
+          patchCachedStudentLists(dispatch, getState, (draft) => {
+            const index = draft.findIndex((s) => s.id === id);
+            if (index !== -1) draft[index] = data.student;
+          });
         } catch {
           // Error toast handled in UI.
         }
@@ -492,8 +575,23 @@ export const studentsApi = createApi({
   }),
 });
 
+function patchCachedStudentLists(
+  dispatch: (action: any) => { undo: () => void },
+  getState: () => unknown,
+  recipe: (draft: IStudent[]) => void,
+) {
+  const cachedArgs = studentsApi.util.selectCachedArgsForQuery(
+    getState() as never,
+    "getStudents",
+  );
+  return cachedArgs.map((args) =>
+    dispatch(studentsApi.util.updateQueryData("getStudents", args, recipe)),
+  );
+}
+
 export const {
   useGetStudentsQuery,
+  useGetCountriesQuery,
   useGetStudentByIdQuery,
   useToggleStudentStatusMutation,
   useDeleteStudentMutation,

@@ -1,29 +1,35 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import LangUseParams from "@/translate/LangUseParams";
 
 import {
   studentsApi,
+  useGetCountriesQuery,
   useGetStudentsQuery,
   useToggleStudentStatusMutation,
   useDeleteStudentMutation,
+  type IStudentsListParams,
 } from "@/store/students/studentsApi";
 import { useAppDispatch } from "@/store/hooks";
+import { useGetCohortsQuery } from "@/store/cohorts/cohortsApi";
+import { useGetAcademicYearsQuery } from "@/store/academicYears/academicYearsApi";
 import { useGetStudyTermsQuery } from "@/store/studyTerms/studyTermsApi";
+import { useGetSubjectsQuery } from "@/store/subjects/subjectsApi";
 import { parseLocalizedNameFromModel } from "@/utils/localizedName";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 
 import { useOptimisticToggle } from "@/hooks/useOptimisticToggle";
 import { useSessionReady } from "@/hooks/useSessionReady";
 
-import { Download, Eye, RotateCcw, UserCircle } from "lucide-react";
+import { ChevronDown, Download, Eye, RotateCcw, SlidersHorizontal, UserCircle, X } from "lucide-react";
 import { Column, DataTable } from "../datatable/DataTable";
 import { TABLE_HEADERS } from "@/constants/tableHeaders";
 import { dash } from "@/constants/dashboardUi";
@@ -32,20 +38,21 @@ import TranslateHook from "@/translate/TranslateHook";
 import DeleteConfirmDialog from "../shared/DeleteConfirmDialog";
 import StudentEnrollmentCell from "./StudentEnrollmentCell";
 import type { IStudent } from "@/types/student";
-import { isStudentEnrolled } from "@/utils/studentEnrollment";
 import { downloadStudentsExcel } from "@/utils/exportStudentsExcel";
 import { cn } from "@/lib/utils";
 
-type EnrollmentTab = "all" | "enrolled" | "not_enrolled";
 type SortKey = "newest" | "oldest" | "name";
 
-type FilterOption = { id: string; label: string; count: number };
-
 const FILTER_KEYS = [
+  "name",
+  "email",
+  "mobile",
   "enrollment",
   "cohort",
   "year",
   "term",
+  "passedTerm",
+  "passedSubject",
   "phase",
   "verification",
   "status",
@@ -55,6 +62,14 @@ const FILTER_KEYS = [
 ] as const;
 
 type FilterKey = (typeof FILTER_KEYS)[number];
+
+const PHASES = [
+  "studying",
+  "makeup_pending",
+  "makeup",
+  "year_failed",
+  "program_completed",
+] as const;
 
 function phaseBadgeClass(phase: string | null) {
   switch (phase) {
@@ -73,45 +88,17 @@ function phaseBadgeClass(phase: string | null) {
   }
 }
 
-function buildOptions(
-  students: IStudent[],
-  pick: (s: IStudent) => { id: string; label: string } | null,
+function localizedLabel(
+  item: { name?: string; name_ar?: string; name_en?: string } | null | undefined,
   lang: string,
-  sortNumeric = true,
-): FilterOption[] {
-  const map = new Map<string, FilterOption>();
-  for (const s of students) {
-    const ref = pick(s);
-    if (!ref || !ref.id) continue;
-    const existing = map.get(ref.id);
-    if (existing) existing.count += 1;
-    else map.set(ref.id, { id: ref.id, label: ref.label, count: 1 });
-  }
-  return Array.from(map.values()).sort((a, b) =>
-    a.label.localeCompare(b.label, lang === "ar" ? "ar" : "en", {
-      numeric: sortNumeric,
-    }),
+) {
+  if (!item) return "";
+  const loc = parseLocalizedNameFromModel(item);
+  return (
+    (lang === "ar"
+      ? loc.name_ar || loc.name || loc.name_en
+      : loc.name_en || loc.name || loc.name_ar) || ""
   );
-}
-
-function foldGender(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ة/g, "ه");
-}
-
-function studentGender(student: IStudent): "male" | "female" | null {
-  const values = [student.gender, student.genderLabel].filter(Boolean).map((value) =>
-    foldGender(String(value)),
-  );
-  for (const value of values) {
-    if (value === "male" || value === "m" || value === "ذكر") return "male";
-    if (value === "female" || value === "f" || value === "انثي") return "female";
-  }
-  return null;
 }
 
 function toTimestamp(value: string | null) {
@@ -143,6 +130,132 @@ async function loadStudentsForExport(
   return loaded;
 }
 
+function FilterField({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-xs font-semibold text-slate-500">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function SearchableSelect({
+  value,
+  allLabel,
+  searchPlaceholder,
+  emptyLabel,
+  options,
+  active,
+  onChange,
+}: {
+  value: string;
+  allLabel: string;
+  searchPlaceholder: string;
+  emptyLabel: string;
+  options: { id: string; label: string }[];
+  active: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const selected = options.find((option) => option.id === value);
+  const needle = query.trim().toLowerCase();
+  const visible = needle
+    ? options.filter((option) => option.label.toLowerCase().includes(needle))
+    : options;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const choose = (next: string) => {
+    onChange(next);
+    setOpen(false);
+    setQuery("");
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        className={cn(
+          dash.select,
+          "flex items-center justify-between gap-2 bg-white text-start",
+          active && "border-emerald-400 bg-emerald-50/70 font-medium text-emerald-950",
+        )}
+        aria-expanded={open}
+      >
+        <span className="truncate">{selected?.label || allLabel}</span>
+        <ChevronDown className={cn("size-4 shrink-0 text-slate-400", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+          <div className="border-b border-slate-100 p-2">
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={searchPlaceholder}
+              className={cn(dash.input, "h-9 rounded-lg bg-slate-50")}
+              autoFocus
+            />
+          </div>
+          <ul className="max-h-56 overflow-y-auto py-1">
+            <li>
+              <button
+                type="button"
+                onClick={() => choose("")}
+                className={cn(
+                  "flex w-full px-3 py-2 text-start text-sm text-slate-600 hover:bg-slate-50",
+                  !value && "bg-emerald-50 font-medium text-emerald-900",
+                )}
+              >
+                {allLabel}
+              </button>
+            </li>
+            {visible.map((option) => (
+              <li key={option.id}>
+                <button
+                  type="button"
+                  onClick={() => choose(option.id)}
+                  className={cn(
+                    "flex w-full px-3 py-2 text-start text-sm text-slate-800 hover:bg-slate-50",
+                    option.id === value && "bg-emerald-50 font-medium text-emerald-900",
+                  )}
+                >
+                  <span className="truncate">{option.label}</span>
+                </button>
+              </li>
+            ))}
+            {visible.length === 0 ? (
+              <li className="px-3 py-3 text-center text-xs text-slate-400">{emptyLabel}</li>
+            ) : null}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function Students() {
   const sessionReady = useSessionReady();
   const lang = LangUseParams() ?? "ar";
@@ -158,27 +271,93 @@ export default function Students() {
   const view = pg?.viewStudent;
   const [exporting, setExporting] = useState(false);
 
-  const { data: students = [], isLoading } = useGetStudentsQuery(undefined, {
+  const getParam = (key: FilterKey) => searchParams.get(key) ?? "";
+  const name = getParam("name");
+  const email = getParam("email");
+  const mobile = getParam("mobile");
+  const enrollmentRaw = getParam("enrollment");
+  const enrollment =
+    enrollmentRaw === "enrolled" || enrollmentRaw === "not_enrolled"
+      ? enrollmentRaw
+      : "";
+  const cohortId = getParam("cohort");
+  const yearId = getParam("year");
+  const termId = getParam("term");
+  const passedTermId = getParam("passedTerm");
+  const passedSubjectId = getParam("passedSubject");
+  const phase = PHASES.includes(getParam("phase") as (typeof PHASES)[number])
+    ? getParam("phase")
+    : "";
+  const verification = getParam("verification");
+  const status = getParam("status");
+  const genderParam = getParam("gender");
+  const gender =
+    genderParam === "male" || genderParam === "female" ? genderParam : "";
+  const countryId = getParam("country");
+  const sort = (getParam("sort") || "newest") as SortKey;
+
+  const [nameDraft, setNameDraft] = useState(name);
+  const [emailDraft, setEmailDraft] = useState(email);
+  const [mobileDraft, setMobileDraft] = useState(mobile);
+
+  const listParams = useMemo<IStudentsListParams>(() => {
+    const params: IStudentsListParams = {};
+    if (name) params.name = name;
+    if (email) params.email = email;
+    if (mobile) params.mobile = mobile;
+    if (status === "active") params.is_active = 1;
+    if (status === "inactive") params.is_active = 0;
+    if (countryId) params.country_id = Number(countryId);
+    if (gender === "male" || gender === "female") params.gender = gender;
+    if (termId) params.study_term_id = Number(termId);
+    if (cohortId) params.cohort_id = Number(cohortId);
+    if (yearId) params.cohort_academic_year_id = Number(yearId);
+    if (verification === "verified") params.is_verified = 1;
+    if (verification === "not_verified") params.is_verified = 0;
+    if (phase) params.progress_phase = phase;
+    if (enrollment) params.enrollment_status = enrollment;
+    if (passedSubjectId) params.passed_subject_id = Number(passedSubjectId);
+    if (passedTermId) params.passed_study_term_id = Number(passedTermId);
+    return params;
+  }, [
+    name,
+    email,
+    mobile,
+    status,
+    countryId,
+    gender,
+    termId,
+    cohortId,
+    yearId,
+    verification,
+    phase,
+    enrollment,
+    passedSubjectId,
+    passedTermId,
+  ]);
+
+  const { data: students = [], isLoading, isFetching } = useGetStudentsQuery(
+    listParams,
+    { skip: !sessionReady },
+  );
+  const { data: studyTerms = [] } = useGetStudyTermsQuery(undefined, {
     skip: !sessionReady,
   });
-  const { data: studyTerms = [] } = useGetStudyTermsQuery(undefined, {
+  const { data: cohorts = [] } = useGetCohortsQuery(undefined, {
+    skip: !sessionReady,
+  });
+  const { data: academicYears = [] } = useGetAcademicYearsQuery(undefined, {
+    skip: !sessionReady,
+  });
+  const { data: subjects = [] } = useGetSubjectsQuery(undefined, {
+    skip: !sessionReady,
+  });
+  const { data: countries = [] } = useGetCountriesQuery(undefined, {
     skip: !sessionReady,
   });
   const [toggleStatus] = useToggleStudentStatusMutation();
   const [deleteStudent] = useDeleteStudentMutation();
   const dispatch = useAppDispatch();
-
-  const getParam = (key: FilterKey) => searchParams.get(key) ?? "";
-  const enrollment = (getParam("enrollment") || "all") as EnrollmentTab;
-  const cohortId = getParam("cohort");
-  const yearId = getParam("year");
-  const termId = getParam("term");
-  const phase = getParam("phase");
-  const verification = getParam("verification");
-  const status = getParam("status");
-  const gender = getParam("gender");
-  const countryId = getParam("country");
-  const sort = (getParam("sort") || "newest") as SortKey;
 
   const setParams = useCallback(
     (updates: Partial<Record<FilterKey, string>>) => {
@@ -248,185 +427,122 @@ export default function Students() {
     [f?.academicYearPrefix, lang],
   );
 
-  // Dropdown filters (everything except enrollment) — used for tab counts.
-  const matchesDropdowns = useCallback(
-    (s: IStudent, skip?: FilterKey) => {
-      if (skip !== "cohort" && cohortId && String(s.cohort?.id ?? "") !== cohortId)
-        return false;
-      if (skip !== "year" && yearId && String(s.academic_year?.id ?? "") !== yearId)
-        return false;
-      if (skip !== "term" && termId && String(s.study_term?.id ?? "") !== termId)
-        return false;
-      if (skip !== "phase" && phase && (s.progressPhase ?? "") !== phase)
-        return false;
-      if (skip !== "verification" && verification) {
-        if (verification === "verified" && !s.is_verified) return false;
-        if (verification === "not_verified" && s.is_verified) return false;
-      }
-      if (skip !== "status" && status) {
-        if (status === "active" && !s.is_active) return false;
-        if (status === "inactive" && s.is_active) return false;
-      }
-      if (skip !== "gender" && gender && studentGender(s) !== gender) return false;
-      if (skip !== "country" && countryId && String(s.country?.id ?? "") !== countryId)
-        return false;
-      return true;
-    },
-    [cohortId, yearId, termId, phase, verification, status, gender, countryId],
-  );
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const updates: Partial<Record<FilterKey, string>> = {};
+      if (nameDraft.trim() !== name) updates.name = nameDraft.trim();
+      if (emailDraft.trim() !== email) updates.email = emailDraft.trim();
+      if (mobileDraft.trim() !== mobile) updates.mobile = mobileDraft.trim();
+      if (Object.keys(updates).length) setParams(updates);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [nameDraft, emailDraft, mobileDraft, name, email, mobile, setParams]);
 
-  const matchesEnrollment = useCallback(
-    (s: IStudent) => {
-      if (enrollment === "enrolled") return isStudentEnrolled(s);
-      if (enrollment === "not_enrolled") return !isStudentEnrolled(s);
-      return true;
-    },
-    [enrollment],
-  );
-
-  // Each dropdown's options reflect the other active filters (cascading).
-  const poolFor = useCallback(
-    (key: FilterKey) =>
-      students.filter((s) => matchesEnrollment(s) && matchesDropdowns(s, key)),
-    [students, matchesEnrollment, matchesDropdowns],
-  );
+  const locale = lang === "ar" ? "ar" : "en";
 
   const cohortOptions = useMemo(
     () =>
-      buildOptions(
-        poolFor("cohort"),
-        (s) =>
-          s.cohort ? { id: String(s.cohort.id), label: s.cohort.name } : null,
-        lang,
-      ),
-    [poolFor, lang],
+      cohorts
+        .map((cohort) => ({
+          id: String(cohort.id),
+          label: localizedLabel(cohort, lang) || `#${cohort.id}`,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true })),
+    [cohorts, lang, locale],
   );
 
   const yearOptions = useMemo(
     () =>
-      buildOptions(
-        poolFor("year"),
-        (s) =>
-          s.academic_year
-            ? { id: String(s.academic_year.id), label: yearLabel(s) }
-            : null,
-        lang,
-      ),
-    [poolFor, yearLabel, lang],
+      [...academicYears]
+        .sort((a, b) => a.program_sequence - b.program_sequence || a.id - b.id)
+        .map((year) => ({
+          id: String(year.id),
+          label:
+            localizedLabel(year, lang) ||
+            `${f?.academicYearPrefix ?? (lang === "ar" ? "العام" : "Year")} ${year.program_sequence || year.id}`,
+        })),
+    [academicYears, f?.academicYearPrefix, lang],
   );
 
-  // All study terms from the API (scoped to the selected academic year),
-  // with student counts — terms with no students still appear with (0).
-  const termOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const s of poolFor("term")) {
-      if (!s.study_term) continue;
-      const id = String(s.study_term.id);
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
+  const termsForYear = useCallback(
+    (selectedYear: string) =>
+      studyTerms.filter(
+        (term) => !selectedYear || String(term.academic_year_id ?? "") === selectedYear,
+      ),
+    [studyTerms],
+  );
 
-    const map = new Map<string, FilterOption>();
-    for (const term of studyTerms) {
-      if (yearId && String(term.academic_year_id ?? "") !== yearId) continue;
-      const loc = parseLocalizedNameFromModel(term);
-      const label =
-        (lang === "ar"
-          ? loc.name_ar || loc.name || loc.name_en
-          : loc.name_en || loc.name || loc.name_ar) || `#${term.id}`;
-      const id = String(term.id);
-      map.set(id, { id, label, count: counts.get(id) ?? 0 });
-    }
+  const toTermOptions = useCallback(
+    (terms: typeof studyTerms) =>
+      terms
+        .map((term) => ({
+          id: String(term.id),
+          label: localizedLabel(term, lang) || `#${term.id}`,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true })),
+    [lang, locale],
+  );
 
-    for (const s of students) {
-      if (!s.study_term) continue;
-      const id = String(s.study_term.id);
-      if (map.has(id)) continue;
-      if (yearId && String(s.academic_year?.id ?? "") !== yearId) continue;
-      map.set(id, {
-        id,
-        label: s.study_term.name,
-        count: counts.get(id) ?? 0,
-      });
-    }
+  const termOptions = useMemo(
+    () => toTermOptions(termsForYear(yearId)),
+    [toTermOptions, termsForYear, yearId],
+  );
 
-    return Array.from(map.values()).sort((a, b) =>
-      a.label.localeCompare(b.label, lang === "ar" ? "ar" : "en", {
-        numeric: true,
-      }),
+  const passedTermOptions = useMemo(
+    () => toTermOptions(studyTerms),
+    [toTermOptions, studyTerms],
+  );
+
+  const subjectOptions = useMemo(() => {
+    const allowedTermIds = new Set(
+      (passedTermId
+        ? studyTerms.filter((term) => String(term.id) === passedTermId)
+        : termId
+          ? studyTerms.filter((term) => String(term.id) === termId)
+          : termsForYear(yearId)
+      ).map((term) => term.id),
     );
-  }, [poolFor, studyTerms, students, yearId, lang]);
-
-  const phaseOptions = useMemo(
-    () =>
-      buildOptions(
-        poolFor("phase"),
-        (s) =>
-          s.progressPhase
-            ? {
-                id: s.progressPhase,
-                label: s.progressPhaseLabel || s.progressPhase,
-              }
-            : null,
-        lang,
-      ),
-    [poolFor, lang],
-  );
+    return subjects
+      .filter((subject) => {
+        if (!passedTermId && !termId && !yearId) return true;
+        return allowedTermIds.has(subject.study_term_id);
+      })
+      .map((subject) => ({
+        id: String(subject.id),
+        label: localizedLabel(subject, lang) || `#${subject.id}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true }));
+  }, [subjects, studyTerms, passedTermId, termId, yearId, termsForYear, lang, locale]);
 
   const countryOptions = useMemo(
     () =>
-      buildOptions(
-        poolFor("country"),
-        (s) =>
-          s.country ? { id: String(s.country.id), label: s.country.name } : null,
-        lang,
-        false,
-      ),
-    [poolFor, lang],
+      [...countries]
+        .map((country) => ({ id: String(country.id), label: country.name }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale)),
+    [countries, locale],
   );
 
-  const verificationCounts = useMemo(() => {
-    const pool = poolFor("verification");
-    const verified = pool.filter((s) => s.is_verified).length;
-    return { verified, not_verified: pool.length - verified };
-  }, [poolFor]);
-
-  const genderCounts = useMemo(() => {
-    const pool = poolFor("gender");
-    let male = 0;
-    let female = 0;
-    for (const student of pool) {
-      const value = studentGender(student);
-      if (value === "male") male += 1;
-      else if (value === "female") female += 1;
-    }
-    return { male, female };
-  }, [poolFor]);
-
-  const statusCounts = useMemo(() => {
-    const pool = poolFor("status");
-    const active = pool.filter((s) => s.is_active).length;
-    return { active, inactive: pool.length - active };
-  }, [poolFor]);
-
-  const enrollmentCounts = useMemo(() => {
-    const pool = students.filter((s) => matchesDropdowns(s));
-    const enrolled = pool.filter(isStudentEnrolled).length;
-    return {
-      all: pool.length,
-      enrolled,
-      not_enrolled: pool.length - enrolled,
-    };
-  }, [students, matchesDropdowns]);
+  const phaseLabel = useCallback(
+    (value: string) => {
+      const labels: Record<string, string> = {
+        studying: f?.phaseStudying ?? (lang === "ar" ? "يدرس" : "Studying"),
+        makeup_pending:
+          f?.phaseMakeupPending ?? (lang === "ar" ? "بانتظار الملحق" : "Makeup pending"),
+        makeup: f?.phaseMakeup ?? (lang === "ar" ? "ملحق" : "Makeup"),
+        year_failed: f?.phaseYearFailed ?? (lang === "ar" ? "راسب في السنة" : "Year failed"),
+        program_completed:
+          f?.phaseProgramCompleted ??
+          (lang === "ar" ? "أتم البرنامج" : "Program completed"),
+      };
+      return labels[value] ?? value;
+    },
+    [f, lang],
+  );
 
   const filtered = useMemo(() => {
-    const list = students.filter(
-      (s) => matchesEnrollment(s) && matchesDropdowns(s),
-    );
-    const sorted = [...list];
+    const sorted = [...students];
     if (sort === "name") {
-      sorted.sort((a, b) =>
-        a.name.localeCompare(b.name, lang === "ar" ? "ar" : "en"),
-      );
+      sorted.sort((a, b) => a.name.localeCompare(b.name, locale));
     } else {
       sorted.sort((a, b) => {
         const diff = toTimestamp(b.created_at) - toTimestamp(a.created_at);
@@ -435,24 +551,32 @@ export default function Students() {
       });
     }
     return sorted;
-  }, [students, matchesEnrollment, matchesDropdowns, sort, lang]);
+  }, [students, sort, locale]);
 
-  const isFiltered =
-    enrollment !== "all" ||
-    !!cohortId ||
-    !!yearId ||
-    !!termId ||
-    !!phase ||
-    !!verification ||
-    !!status ||
-    !!gender ||
-    !!countryId;
+  const isFiltered = Boolean(
+    name ||
+      email ||
+      mobile ||
+      enrollment ||
+      cohortId ||
+      yearId ||
+      termId ||
+      passedTermId ||
+      passedSubjectId ||
+      phase ||
+      verification ||
+      status ||
+      gender ||
+      countryId,
+  );
 
   const handleReset = () => {
-    router.replace(
-      sort !== "newest" ? `${pathname}?sort=${sort}` : pathname,
-      { scroll: false },
-    );
+    setNameDraft("");
+    setEmailDraft("");
+    setMobileDraft("");
+    router.replace(sort !== "newest" ? `${pathname}?sort=${sort}` : pathname, {
+      scroll: false,
+    });
   };
 
   const handleExport = async () => {
@@ -563,19 +687,23 @@ export default function Students() {
       key: "progressPhase",
       header: headers.phase,
       align: "center",
-      render: (_, row) =>
-        row.progressPhase ? (
+      render: (_, row) => {
+        const label = row.progressPhase
+          ? phaseLabel(row.progressPhase)
+          : row.progressPhaseLabel;
+        return label ? (
           <span
             className={cn(
               "inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium",
               phaseBadgeClass(row.progressPhase),
             )}
           >
-            {row.progressPhaseLabel || row.progressPhase}
+            {label}
           </span>
         ) : (
           <span className="text-slate-400">—</span>
-        ),
+        );
+      },
     },
     {
       key: "is_verified",
@@ -651,64 +779,134 @@ export default function Students() {
 
   const showSkeleton = !sessionReady || isLoading;
 
-  const enrollmentTabs: { key: EnrollmentTab; label: string; count: number }[] =
-    [
-      { key: "all", label: f?.all ?? "الكل", count: enrollmentCounts.all },
-      {
-        key: "enrolled",
-        label: f?.enrolled ?? "ملتحقون",
-        count: enrollmentCounts.enrolled,
-      },
-      {
-        key: "not_enrolled",
-        label: f?.notEnrolled ?? "غير ملتحقين",
-        count: enrollmentCounts.not_enrolled,
-      },
-    ];
-
   const handleSelectChange = (key: FilterKey, value: string) => {
-    if (key === "year" && value && termId) {
-      const term = studyTerms.find((t) => String(t.id) === termId);
-      if (term && String(term.academic_year_id ?? "") !== value) {
-        setParams({ year: value, term: "" });
-        return;
+    const updates: Partial<Record<FilterKey, string>> = { [key]: value };
+    const nextYear = key === "year" ? value : yearId;
+    const nextTerm = key === "term" ? value : termId;
+    const nextPassedTerm = key === "passedTerm" ? value : passedTermId;
+
+    const termBelongs = (id: string, year: string) => {
+      if (!id || !year) return true;
+      const term = studyTerms.find((item) => String(item.id) === id);
+      return !term || String(term.academic_year_id ?? "") === year;
+    };
+
+    if (!termBelongs(nextTerm, nextYear)) updates.term = "";
+
+    const effectiveTerm = updates.term ?? nextTerm;
+    const effectivePassed = nextPassedTerm;
+    if (passedSubjectId && key !== "passedSubject") {
+      const subject = subjects.find((item) => String(item.id) === passedSubjectId);
+      const narrowed = Boolean(effectivePassed || effectiveTerm || nextYear);
+      const allowed = new Set(
+        (effectivePassed
+          ? studyTerms.filter((term) => String(term.id) === effectivePassed)
+          : effectiveTerm
+            ? studyTerms.filter((term) => String(term.id) === effectiveTerm)
+            : termsForYear(nextYear)
+        ).map((term) => term.id),
+      );
+      if (subject && narrowed && !allowed.has(subject.study_term_id)) {
+        updates.passedSubject = "";
       }
     }
-    setParams({ [key]: value });
+
+    setParams(updates);
   };
 
-  const selectClass =
-    "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 shadow-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 sm:text-sm";
+  const clearFilter = (key: FilterKey) => {
+    if (key === "name") setNameDraft("");
+    if (key === "email") setEmailDraft("");
+    if (key === "mobile") setMobileDraft("");
+    handleSelectChange(key, "");
+  };
+
+  const fieldClass = (active: boolean) =>
+    cn(
+      dash.select,
+      "bg-white",
+      active && "border-emerald-400 bg-emerald-50/70 font-medium text-emerald-950",
+    );
 
   const renderSelect = (
     key: FilterKey,
     value: string,
+    label: string,
     allLabel: string,
-    title: string,
-    options: FilterOption[],
-  ) => {
-    if (options.length === 0 && !value) return null;
-    return (
-      <div className="relative flex min-w-40 flex-1 sm:flex-initial">
-        <select
-          value={value}
-          onChange={(e) => handleSelectChange(key, e.target.value)}
-          className={cn(
-            selectClass,
-            value && "border-emerald-400 bg-emerald-50/40 text-emerald-900",
-          )}
-          title={title}
-        >
-          <option value="">{allLabel}</option>
-          {options.map((opt) => (
-            <option key={opt.id} value={opt.id}>
-              {opt.label} ({opt.count})
-            </option>
-          ))}
-        </select>
-      </div>
-    );
-  };
+    options: { id: string; label: string }[],
+  ) => (
+    <FilterField label={label}>
+      <select
+        value={value}
+        onChange={(e) => handleSelectChange(key, e.target.value)}
+        className={fieldClass(Boolean(value))}
+      >
+        <option value="">{allLabel}</option>
+        {options.map((opt) => (
+          <option key={opt.id} value={opt.id}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </FilterField>
+  );
+
+  const labelOf = (options: { id: string; label: string }[], id: string) =>
+    options.find((opt) => opt.id === id)?.label ?? id;
+
+  const activeChips: { key: FilterKey; label: string }[] = [
+    name ? { key: "name", label: name } : null,
+    email ? { key: "email", label: email } : null,
+    mobile ? { key: "mobile", label: mobile } : null,
+    cohortId
+      ? { key: "cohort", label: labelOf(cohortOptions, cohortId) }
+      : null,
+    yearId ? { key: "year", label: labelOf(yearOptions, yearId) } : null,
+    termId ? { key: "term", label: labelOf(termOptions, termId) } : null,
+    passedTermId
+      ? { key: "passedTerm", label: labelOf(passedTermOptions, passedTermId) }
+      : null,
+    passedSubjectId
+      ? { key: "passedSubject", label: labelOf(subjectOptions, passedSubjectId) }
+      : null,
+    phase ? { key: "phase", label: phaseLabel(phase) } : null,
+    enrollment
+      ? {
+          key: "enrollment",
+          label:
+            enrollment === "enrolled"
+              ? (f?.enrolled ?? "ملتحقون")
+              : (f?.notEnrolled ?? "غير ملتحقين"),
+        }
+      : null,
+    verification
+      ? {
+          key: "verification",
+          label:
+            verification === "verified"
+              ? (pg?.verified ?? "موثّق")
+              : (pg?.notVerified ?? "غير موثّق"),
+        }
+      : null,
+    status
+      ? {
+          key: "status",
+          label:
+            status === "active"
+              ? (f?.active ?? "نشط")
+              : (f?.inactive ?? "موقوف"),
+        }
+      : null,
+    gender
+      ? {
+          key: "gender",
+          label: gender === "male" ? (f?.male ?? "ذكر") : (f?.female ?? "أنثى"),
+        }
+      : null,
+    countryId
+      ? { key: "country", label: labelOf(countryOptions, countryId) }
+      : null,
+  ].filter((chip): chip is { key: FilterKey; label: string } => Boolean(chip));
 
   return (
     <IndexListPage
@@ -721,44 +919,30 @@ export default function Students() {
       showSkeleton={showSkeleton}
       dir={pageDir}
     >
-      <div className="mb-4 space-y-3 px-2">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-1.5 rounded-2xl bg-slate-50/80 p-1.5 ring-1 ring-slate-200/80">
-            {enrollmentTabs.map((tab) => {
-              const active = enrollment === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setParams({ enrollment: tab.key })}
-                  className={cn(
-                    "inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm",
-                    active
-                      ? "bg-white text-emerald-900 shadow-sm ring-1 ring-emerald-200/70"
-                      : "text-slate-600 hover:bg-white/70 hover:text-slate-900",
-                  )}
-                >
-                  {tab.label}
-                  <span
-                    className={cn(
-                      "inline-flex min-w-5 shrink-0 items-center justify-center rounded-md px-1.5 text-xs font-bold tabular-nums",
-                      active
-                        ? "bg-emerald-100 text-emerald-900"
-                        : "bg-slate-200/70 text-slate-600",
-                    )}
-                  >
-                    {tab.count}
-                  </span>
-                </button>
-              );
-            })}
+      <div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-white text-emerald-800 shadow-sm ring-1 ring-emerald-100">
+              <SlidersHorizontal className="size-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-slate-900">
+                {f?.title ?? (lang === "ar" ? "تصفية الطلاب" : "Filter students")}
+              </p>
+              <p className="text-xs text-slate-500">
+                {isFetching && !showSkeleton
+                  ? (f?.updating ?? (lang === "ar" ? "جاري تحديث النتائج" : "Updating results"))
+                  : `${f?.results ?? (lang === "ar" ? "النتائج" : "Results")}: ${filtered.length}`}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={sort}
               onChange={(e) => setParams({ sort: e.target.value })}
-              className={cn(selectClass, "w-auto min-w-36")}
+              className={cn(dash.select, "h-10 w-full bg-white sm:w-44")}
+              aria-label={f?.sortNewest ?? "Sort"}
             >
               <option value="newest">{f?.sortNewest ?? "الأحدث أولًا"}</option>
               <option value="oldest">{f?.sortOldest ?? "الأقدم أولًا"}</option>
@@ -768,7 +952,7 @@ export default function Students() {
               type="button"
               variant="outline"
               size="sm"
-              className="h-10 gap-1.5 rounded-xl"
+              className="h-10 gap-1.5 rounded-xl bg-white"
               onClick={handleExport}
               disabled={filtered.length === 0 || exporting}
             >
@@ -777,123 +961,199 @@ export default function Students() {
                 ? (f?.exporting ?? "جاري التصدير...")
                 : (f?.export ?? "تصدير Excel")}
             </Button>
+            {isFiltered ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-10 gap-1.5 rounded-xl border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
+                onClick={handleReset}
+              >
+                <RotateCcw className="size-3.5" />
+                {f?.reset ?? "مسح الفلاتر"}
+              </Button>
+            ) : null}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {renderSelect(
-            "cohort",
-            cohortId,
-            f?.allCohorts ?? "جميع الدفعات",
-            f?.cohort ?? "الدفعة",
-            cohortOptions,
-          )}
-          {renderSelect(
-            "year",
-            yearId,
-            f?.allAcademicYears ?? "جميع الأعوام الدراسية",
-            f?.academicYear ?? "العام الدراسي",
-            yearOptions,
-          )}
-          {renderSelect(
-            "term",
-            termId,
-            f?.allStudyTerms ?? "جميع المحاور الدراسية",
-            f?.studyTerm ?? "المحور الدراسي",
-            termOptions,
-          )}
-          {renderSelect(
-            "phase",
-            phase,
-            f?.allPhases ?? "جميع مراحل التقدم",
-            f?.phase ?? "مرحلة التقدم",
-            phaseOptions,
-          )}
-          {renderSelect(
-            "verification",
-            verification,
-            f?.allVerifications ?? "جميع حالات التوثيق",
-            headers.verification,
-            [
-              {
-                id: "verified",
-                label: pg?.verified ?? "موثّق",
-                count: verificationCounts.verified,
-              },
-              {
-                id: "not_verified",
-                label: pg?.notVerified ?? "غير موثّق",
-                count: verificationCounts.not_verified,
-              },
-            ],
-          )}
-          {renderSelect(
-            "status",
-            status,
-            f?.allStatuses ?? "كل الحالات",
-            f?.status ?? "الحالة",
-            [
-              {
-                id: "active",
-                label: f?.active ?? "نشط",
-                count: statusCounts.active,
-              },
-              {
-                id: "inactive",
-                label: f?.inactive ?? "موقوف",
-                count: statusCounts.inactive,
-              },
-            ],
-          )}
-          {renderSelect(
-            "gender",
-            gender,
-            f?.allGenders ?? "كل الأنواع",
-            f?.gender ?? "النوع",
-            [
-              {
-                id: "male",
-                label: f?.male ?? "ذكر",
-                count: genderCounts.male,
-              },
-              {
-                id: "female",
-                label: f?.female ?? "أنثى",
-                count: genderCounts.female,
-              },
-            ],
-          )}
-          {renderSelect(
-            "country",
-            countryId,
-            f?.allCountries ?? "جميع الدول",
-            f?.country ?? "الدولة",
-            countryOptions,
-          )}
+        <div className="space-y-5 p-4">
+          <section>
+            <p className="mb-2.5 text-xs font-semibold text-emerald-800">
+              {f?.searchGroup ?? (lang === "ar" ? "بحث" : "Search")}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <FilterField label={f?.name ?? (lang === "ar" ? "الاسم" : "Name")}>
+                <Input
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder={f?.namePlaceholder ?? (lang === "ar" ? "ابحث بالاسم" : "Search by name")}
+                  className={cn(dash.input, "h-11 rounded-xl bg-white", nameDraft && "border-emerald-400")}
+                />
+              </FilterField>
+              <FilterField label={f?.email ?? (lang === "ar" ? "البريد الإلكتروني" : "Email")}>
+                <Input
+                  value={emailDraft}
+                  onChange={(e) => setEmailDraft(e.target.value)}
+                  placeholder={f?.emailPlaceholder ?? (lang === "ar" ? "ابحث بالبريد" : "Search by email")}
+                  className={cn(dash.input, "h-11 rounded-xl bg-white", emailDraft && "border-emerald-400")}
+                  dir="ltr"
+                />
+              </FilterField>
+              <FilterField label={f?.mobile ?? (lang === "ar" ? "رقم الجوال" : "Mobile")}>
+                <Input
+                  value={mobileDraft}
+                  onChange={(e) => setMobileDraft(e.target.value)}
+                  placeholder={f?.mobilePlaceholder ?? (lang === "ar" ? "ابحث برقم الجوال" : "Search by mobile")}
+                  className={cn(dash.input, "h-11 rounded-xl bg-white", mobileDraft && "border-emerald-400")}
+                  dir="ltr"
+                />
+              </FilterField>
+            </div>
+          </section>
 
-          {isFiltered ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-10 gap-1.5 rounded-xl border-rose-200 text-rose-700 hover:bg-rose-50"
-              onClick={handleReset}
-            >
-              <RotateCcw className="size-3.5" />
-              {f?.reset ?? "مسح الفلاتر"}
-            </Button>
-          ) : null}
+          <section>
+            <p className="mb-2.5 text-xs font-semibold text-emerald-800">
+              {f?.pathGroup ?? (lang === "ar" ? "المسار الدراسي" : "Academic path")}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {renderSelect(
+                "cohort",
+                cohortId,
+                f?.cohort ?? "الدفعة",
+                f?.allCohorts ?? "الدفعات",
+                cohortOptions,
+              )}
+              {renderSelect(
+                "year",
+                yearId,
+                f?.academicYear ?? "العام الدراسي",
+                f?.allAcademicYears ?? "الأعوام الدراسية",
+                yearOptions,
+              )}
+              {renderSelect(
+                "term",
+                termId,
+                f?.studyTerm ?? "المحور الدراسي",
+                f?.allStudyTerms ?? "المحاور الدراسية",
+                termOptions,
+              )}
+              {renderSelect(
+                "passedTerm",
+                passedTermId,
+                f?.passedStudyTerm ?? "محور تم اجتيازه",
+                f?.allPassedStudyTerms ?? "المحاور المجتازة",
+                passedTermOptions,
+              )}
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-xs font-semibold text-slate-500">
+                  {f?.passedSubject ?? "مادة تم اجتيازها"}
+                </span>
+                <SearchableSelect
+                  value={passedSubjectId}
+                  allLabel={f?.allPassedSubjects ?? "المواد"}
+                  searchPlaceholder={
+                    f?.subjectSearch ?? (lang === "ar" ? "ابحث عن مادة" : "Search subjects")
+                  }
+                  emptyLabel={
+                    f?.noSubjects ??
+                    (lang === "ar" ? "لا توجد مادة مطابقة" : "No matching subject")
+                  }
+                  options={subjectOptions}
+                  active={Boolean(passedSubjectId)}
+                  onChange={(value) => handleSelectChange("passedSubject", value)}
+                />
+              </div>
+              {renderSelect(
+                "phase",
+                phase,
+                f?.phase ?? "مرحلة التقدم",
+                f?.allPhases ?? "مراحل التقدم",
+                PHASES.map((id) => ({ id, label: phaseLabel(id) })),
+              )}
+              {renderSelect(
+                "enrollment",
+                enrollment,
+                headers.enrollment,
+                f?.all ?? "الالتحاق",
+                [
+                  { id: "enrolled", label: f?.enrolled ?? "ملتحقون" },
+                  { id: "not_enrolled", label: f?.notEnrolled ?? "غير ملتحقين" },
+                ],
+              )}
+            </div>
+          </section>
 
-          {!showSkeleton ? (
-            <span className="ms-auto text-xs font-medium text-slate-500 sm:text-sm">
-              {f?.results ?? "النتائج"}:{" "}
-              <span className="font-bold tabular-nums text-slate-800">
-                {filtered.length}
-              </span>
-              {isFiltered ? (
-                <span className="tabular-nums"> / {students.length}</span>
-              ) : null}
-            </span>
+          <section>
+            <p className="mb-2.5 text-xs font-semibold text-emerald-800">
+              {f?.accountGroup ?? (lang === "ar" ? "بيانات الحساب" : "Account")}
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {renderSelect(
+                "verification",
+                verification,
+                headers.verification,
+                f?.allVerifications ?? "حالات التوثيق",
+                [
+                  { id: "verified", label: pg?.verified ?? "موثّق" },
+                  { id: "not_verified", label: pg?.notVerified ?? "غير موثّق" },
+                ],
+              )}
+              {renderSelect(
+                "status",
+                status,
+                f?.status ?? "الحالة",
+                f?.allStatuses ?? "الحالات",
+                [
+                  { id: "active", label: f?.active ?? "نشط" },
+                  { id: "inactive", label: f?.inactive ?? "موقوف" },
+                ],
+              )}
+              {renderSelect(
+                "gender",
+                gender,
+                f?.gender ?? "النوع",
+                f?.allGenders ?? "الأنواع",
+                [
+                  { id: "male", label: f?.male ?? "ذكر" },
+                  { id: "female", label: f?.female ?? "أنثى" },
+                ],
+              )}
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-xs font-semibold text-slate-500">
+                  {f?.country ?? "الدولة"}
+                </span>
+                <SearchableSelect
+                  value={countryId}
+                  allLabel={f?.allCountries ?? "الدول"}
+                  searchPlaceholder={
+                    f?.countrySearch ?? (lang === "ar" ? "ابحث عن دولة" : "Search countries")
+                  }
+                  emptyLabel={
+                    f?.noCountries ??
+                    (lang === "ar" ? "لا توجد دولة مطابقة" : "No matching country")
+                  }
+                  options={countryOptions}
+                  active={Boolean(countryId)}
+                  onChange={(value) => handleSelectChange("country", value)}
+                />
+              </div>
+            </div>
+          </section>
+
+          {activeChips.length > 0 ? (
+            <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+              {activeChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  onClick={() => clearFilter(chip.key)}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900 ring-1 ring-emerald-200"
+                >
+                  <span className="truncate">{chip.label}</span>
+                  <X className="size-3 shrink-0" />
+                </button>
+              ))}
+            </div>
           ) : null}
         </div>
       </div>

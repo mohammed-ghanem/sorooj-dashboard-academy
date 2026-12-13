@@ -91,6 +91,27 @@ function yesNo(
   return null;
 }
 
+function phaseText(phase: string | null, lang: string | undefined) {
+  const labels: Record<string, string> =
+    lang === "ar"
+      ? {
+          studying: "يدرس",
+          makeup_pending: "بانتظار الملحق",
+          makeup: "ملحق",
+          year_failed: "راسب في السنة",
+          program_completed: "أتم البرنامج",
+        }
+      : {
+          studying: "Studying",
+          makeup_pending: "Makeup pending",
+          makeup: "Makeup",
+          year_failed: "Year failed",
+          program_completed: "Program completed",
+        };
+  if (!phase) return null;
+  return labels[phase] || phase;
+}
+
 function apiErrorMessage(err: unknown, fallback: string) {
   if (!err || typeof err !== "object" || !("data" in err)) return fallback;
   const data = (err as { data?: unknown }).data;
@@ -358,9 +379,7 @@ export default function ViewStudent() {
               />
               <Field
                 label={t?.progressPhase ?? ""}
-                value={
-                  pickText(s.progressPhaseLabel, s.progressPhase) ?? undefined
-                }
+                value={phaseText(s.progressPhase, lang) ?? undefined}
               />
               <div>
                 <Label className="font-semibold text-slate-800">

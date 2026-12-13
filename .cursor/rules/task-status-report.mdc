@@ -19,4 +19,4 @@ Columns, in order:
 4. الحالة — one of `تم التنفيذ`, `تم التأجيل`, `تم الرفض`
 5. ملاحظات التأجيل — fill only when the status is `تم التأجيل`. Example: `لأنها تاسك وسايكل كبير يتم إضافتها لاحقًا في مقترح الإضافات والتوسعات والتعديلات في المنصة`
 
-Do not log questions, explanations, or deploys that did not change the product. Do not add a second row for the same request in the same conversation. Read the workbook, append the row, and write it back without dropping existing rows. If the file is open and cannot be saved, say so.
+Do not log questions, explanations, or deploys that did not change the product. Do not add a second row for the same request in the same conversation. Read the workbook, add the row, and write it back without dropping existing rows. Keep every data row sorted by تاريخ الطلب ascending (`YYYY-MM-DD`). If the new date is later than the last row, append it. Otherwise insert it among the rows of the same date, after rows already stored for that date. If the file is open and cannot be saved, say so. The `xlsx` package is installed in `G:\sorooj-dashboard-academy`.
