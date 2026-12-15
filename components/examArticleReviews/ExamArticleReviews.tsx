@@ -81,8 +81,8 @@ export default function ExamArticleReviews() {
     useState<EvaluationFilter>("all");
 
   const [showId, setShowId] = useState<number | null>(null);
-  const { data: detail, isFetching: isDetailLoading } =
-    useGetExamArticleReviewQuery(showId!, {
+  const { currentData: detail, isFetching: isDetailLoading } =
+    useGetExamArticleReviewQuery(showId ?? 0, {
       skip: !sessionReady || showId == null,
     });
 
@@ -336,36 +336,39 @@ export default function ExamArticleReviews() {
 
   const listRow =
     showId != null ? reviews.find((r) => r.id === showId) : undefined;
+  const freshDetail = detail?.id === showId ? detail : undefined;
 
   const activeRow = useMemo(() => {
     if (showId == null) return undefined;
-    if (!listRow && !detail) return undefined;
-    if (!detail) return listRow;
-    if (!listRow) return detail;
+    if (!listRow && !freshDetail) return undefined;
+    if (!freshDetail) return listRow;
+    if (!listRow) return freshDetail;
     return {
       ...listRow,
-      ...detail,
-      question_text: detail.question_text || listRow.question_text,
-      article_answer: detail.article_answer || listRow.article_answer,
-      student: detail.student?.name ? detail.student : listRow.student,
-      reviewer: detail.reviewer?.name ? detail.reviewer : listRow.reviewer,
+      ...freshDetail,
+      question_text: freshDetail.question_text || listRow.question_text,
+      article_answer: freshDetail.article_answer || listRow.article_answer,
+      student: freshDetail.student?.name ? freshDetail.student : listRow.student,
+      reviewer: freshDetail.reviewer?.name
+        ? freshDetail.reviewer
+        : listRow.reviewer,
       exam:
-        detail.exam?.title || detail.exam?.examable_label
-          ? detail.exam
+        freshDetail.exam?.title || freshDetail.exam?.examable_label
+          ? freshDetail.exam
           : listRow.exam,
       article_review_status:
-        detail.article_review_status || listRow.article_review_status,
+        freshDetail.article_review_status || listRow.article_review_status,
       is_correct:
-        detail.is_correct !== null && detail.is_correct !== undefined
-          ? detail.is_correct
+        freshDetail.is_correct !== null && freshDetail.is_correct !== undefined
+          ? freshDetail.is_correct
           : listRow.is_correct,
       marks_awarded:
-        detail.marks_awarded != null
-          ? detail.marks_awarded
+        freshDetail.marks_awarded != null
+          ? freshDetail.marks_awarded
           : listRow.marks_awarded,
-      marks_possible: detail.marks_possible ?? listRow.marks_possible,
+      marks_possible: freshDetail.marks_possible ?? listRow.marks_possible,
     };
-  }, [showId, listRow, detail]);
+  }, [showId, listRow, freshDetail]);
 
   const reviewed = activeRow ? isReviewed(activeRow) : false;
   const answerCorrectness = activeRow ? getAnswerCorrectness(activeRow) : null;
@@ -565,7 +568,7 @@ export default function ExamArticleReviews() {
               {t?.loading}
             </p>
           ) : activeRow ? (
-            <div className="space-y-4">
+            <div key={showId} className="space-y-4">
               <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                 <span>
                   {activeRow.exam?.title || activeRow.exam?.examable_label}
@@ -648,7 +651,9 @@ export default function ExamArticleReviews() {
                     variant="outline"
                     className="inline-flex items-center gap-2 rounded-xl border-red-200 text-red-700 hover:bg-red-50"
                     disabled={isReviewing}
-                    onClick={() => handleReview(activeRow.id, 0)}
+                    onClick={() => {
+                      if (showId != null) handleReview(showId, 0);
+                    }}
                   >
                     <XCircle className="h-4 w-4" />
                     {t?.incorrectBtn}
@@ -657,7 +662,9 @@ export default function ExamArticleReviews() {
                     type="button"
                     className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 shadow-sm hover:bg-emerald-700"
                     disabled={isReviewing}
-                    onClick={() => handleReview(activeRow.id, 1)}
+                    onClick={() => {
+                      if (showId != null) handleReview(showId, 1);
+                    }}
                   >
                     <Check className="h-4 w-4" />
                     {t?.correctBtn}

@@ -164,7 +164,7 @@ export const examArticleReviewsApi = createApi({
         const normalized = uniqueRaw.map((row) => normalizeExamArticleReview(row));
         return { data: normalized };
       },
-      providesTags: ["ExamArticleReviews"],
+      providesTags: [{ type: "ExamArticleReviews", id: "LIST" }],
     }),
 
     getExamArticleReview: builder.query<IExamArticleReview, number>({
@@ -197,7 +197,10 @@ export const examArticleReviewsApi = createApi({
           data: fd,
         };
       },
-      invalidatesTags: ["ExamArticleReviews"],
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "ExamArticleReviews", id: "LIST" },
+        { type: "ExamArticleReviews", id },
+      ],
     }),
   }),
 });
