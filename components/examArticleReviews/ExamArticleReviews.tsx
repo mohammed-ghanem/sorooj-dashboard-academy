@@ -539,10 +539,10 @@ export default function ExamArticleReviews() {
 
       <Dialog open={showId != null} onOpenChange={() => setShowId(null)}>
         <DialogContent
-          className="max-w-2xl rounded-2xl border-slate-200 [&>button]:hidden"
+          className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col gap-0 overflow-hidden rounded-2xl border-slate-200 p-0 [&>button]:hidden"
           dir={pageDir}
         >
-          <DialogHeader className="flex flex-row items-start justify-between gap-4">
+          <DialogHeader className="flex shrink-0 flex-row items-start justify-between gap-4 px-6 pt-6 pb-4">
             <div className="min-w-0 flex-1 space-y-1 text-start">
               <DialogTitle className="text-lg font-bold text-slate-900">
                 {t?.showTitle}
@@ -564,11 +564,14 @@ export default function ExamArticleReviews() {
           </DialogHeader>
 
           {isDetailLoading && !activeRow ? (
-            <p className="py-8 text-center text-sm text-slate-500">
+            <p className="px-6 py-8 text-center text-sm text-slate-500">
               {t?.loading}
             </p>
           ) : activeRow ? (
-            <div key={showId} className="space-y-4">
+            <div
+              key={showId}
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 pb-4"
+            >
               <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
                 <span>
                   {activeRow.exam?.title || activeRow.exam?.examable_label}
@@ -643,34 +646,33 @@ export default function ExamArticleReviews() {
                   </p>
                 </div>
               </div>
-
-              {!reviewed ? (
-                <div className="flex flex-wrap justify-end gap-2 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="inline-flex items-center gap-2 rounded-xl border-red-200 text-red-700 hover:bg-red-50"
-                    disabled={isReviewing}
-                    onClick={() => {
-                      if (showId != null) handleReview(showId, 0);
-                    }}
-                  >
-                    <XCircle className="h-4 w-4" />
-                    {t?.incorrectBtn}
-                  </Button>
-                  <Button
-                    type="button"
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 shadow-sm hover:bg-emerald-700"
-                    disabled={isReviewing}
-                    onClick={() => {
-                      if (showId != null) handleReview(showId, 1);
-                    }}
-                  >
-                    <Check className="h-4 w-4" />
-                    {t?.correctBtn}
-                  </Button>
-                </div>
-              ) : null}
+            </div>
+          ) : null}
+          {activeRow && !reviewed ? (
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 px-6 py-4">
+              <Button
+                type="button"
+                variant="outline"
+                className="inline-flex items-center gap-2 rounded-xl border-red-200 text-red-700 hover:bg-red-50"
+                disabled={isReviewing}
+                onClick={() => {
+                  if (showId != null) handleReview(showId, 0);
+                }}
+              >
+                <XCircle className="h-4 w-4" />
+                {t?.incorrectBtn}
+              </Button>
+              <Button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 shadow-sm hover:bg-emerald-700"
+                disabled={isReviewing}
+                onClick={() => {
+                  if (showId != null) handleReview(showId, 1);
+                }}
+              >
+                <Check className="h-4 w-4" />
+                {t?.correctBtn}
+              </Button>
             </div>
           ) : null}
         </DialogContent>
